@@ -1,0 +1,74 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telemost Test</title>
+  <style>
+    body {
+      background: #171717;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    main {
+      width: min(400px, 85%);
+      background: #252525;
+      padding: 25px;
+      border-radius: 15px;
+    }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 8px;
+    }
+    button {
+      background: #7c5cff;
+      color: white;
+      cursor: pointer;
+    }
+    #result {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h2>Telemost Test</h2>
+    <p>Вставь ссылку на комнату:</p>
+    <input id="url" placeholder="https://telemost.yandex.ru/...">
+    <button onclick="check()">Проверить</button>
+    <p id="result"></p>
+  </main>
+
+  <script>
+    async function check() {
+      const result = document.getElementById("result");
+      const url = document.getElementById("url").value.trim();
+
+      result.textContent = "Проверка...";
+
+      try {
+        const response = await fetch("/api/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url })
+        });
+
+        const data = await response.json();
+        result.textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        result.textContent = "Ошибка: " + error.message;
+      }
+    }
+  </script>
+</body>
+</html>
