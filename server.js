@@ -1,76 +1,95 @@
+
 const express = require("express");
+const path = require("path");
 const { chromium } = require("playwright-core");
 
 const app = express();
-app.use(express.json({ limit: "32kb" }));
-app.use(express.static("public"));
+const PORT = process.env.PORT || 3000;
 
-const PORT = process.env.PORT || 8080;
-const TEST_KEY = process.env.TEST_KEY || "";
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
 
-function authorized(req, res, next) {
-  if (!TEST_KEY) return next();
-  const supplied = req.get("x-test-key") || req.query.key || "";
-  if (supplied !== TEST_KEY) return res.status(401).json({ ok: false, error: "Unauthorized: set TEST_KEY in service variables and send it as x-test-key." });
-  next();
-}
+// Проверка работы сервера
+app.get("/health", (req, res) => {
+  res.json({
+    ok: true,
+    service: "telemost-northflank-test"
+  });
+});
 
-function validTelemostUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" &&
-      (url.hostname === "telemost.yandex.ru" || url.hostname.endsWith(".telemost.yandex.ru"));
-  } catch {
-    return false;
+// Проверка ссылки на Телемост через Chromium
+app.post("/api/check", async (req, res) => {
+  const { url } = req.body || {};
+
+  if (!url) {
+    return res.status(400).json({
+      ok: false,
+      error: "Не указана ссылка"
+    });
   }
-}
 
-app.get("/health", (_req, res) => res.json({ ok: true, service: "telemost-northflank-test" }));
+  let parsedUrl;
 
-app.post("/api/check", authorized, async (req, res) => {
-  const target = String(req.body?.url || "");
-  if (!validTelemostUrl(target)) {
-    return res.status(400).json({ ok: false, error: "Enter an HTTPS URL from telemost.yandex.ru." });
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    return res.status(400).json({
+      ok: false,
+      error: "Некорректная ссылка"
+    });
+  }
+
+  if (parsedUrl.hostname !== "telemost.yandex.ru") {
+    return res.status(400).json({
+      ok: false,
+      error: "Разрешены только ссылки Яндекс Телемоста"
+    });
   }
 
   let browser;
+
   try {
     browser = await chromium.launch({
-      headless: true,
       executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+      headless: true,
       args: [
         "--no-sandbox",
         "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu"
+        "--disable-dev-shm-usage"
       ]
     });
 
-    const page = await browser.newPage({ viewport: { width: 1365, height: 900 } });
-    const response = await page.goto(target, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForTimeout(5000);
+    const page = await browser.newPage();
+
+    const response = await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      timeout: 30000
+    });
 
     const result = {
       ok: true,
-      httpStatus: response ? response.status() : null,
-      finalUrl: page.url(),
+      status: response ? response.status() : null,
       title: await page.title(),
-      pageLoaded: true,
-      checkedAt: new Date().toISOString(),
-      note: "This only confirms that Chromium opened the page. It does not sign in, join a meeting, or send audio."
+      url: page.url()
     };
-    await browser.close();
-    res.json(result);
+
+    return res.json(result);
+
   } catch (error) {
-    if (browser) await browser.close().catch(() => {});
-    res.status(500).json({
+    console.error("[CHECK ERROR]", error);
+
+    return res.status(500).json({
       ok: false,
-      error: error.message || String(error),
-      note: "The hosted Chromium browser could not open the page. Check the service logs and outbound network access."
+      error: error.message
     });
+
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
   }
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[telemost-test] listening on ${PORT}`);
+  console.log(`Server started on port ${PORT}`);
 });
